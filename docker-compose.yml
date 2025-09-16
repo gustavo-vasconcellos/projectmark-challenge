@@ -1,0 +1,42 @@
+services:
+  mongodb:
+    image: mongo:7.0
+    container_name: mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: projectmark
+      MONGO_INITDB_DATABASE: projectmark-challenge
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+      - ./init-mongo.js:/docker-entrypoint-initdb.d/init-mongo.js:ro
+    networks:
+      - projectmark-challenge-network
+
+  express-server:
+    build: .
+    container_name: express-server
+    restart: unless-stopped
+    depends_on:
+      - mongodb
+    environment:
+      NODE_ENV: development
+      MONGO_URI: mongodb://admin:projectmark@mongodb:27017/projectmark-challenge?authSource=admin
+      PORT: 3000
+    ports:
+      - "3000:3000"
+    volumes:
+      - .:/app
+      - /app/node_modules
+    command: npm run dev:hot
+    networks:
+      - projectmark-challenge-network
+
+volumes:
+  mongodb_data:
+
+networks:
+  projectmark-challenge-network:
+    driver: bridge
