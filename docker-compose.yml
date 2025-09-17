@@ -23,7 +23,7 @@ services:
       - mongodb
     environment:
       NODE_ENV: development
-      MONGO_URI: mongodb://admin:projectmark@mongodb:27017/projectmark-challenge?authSource=admin
+      MONGO_URI: ${MONGO_URI}
       PORT: 3000
     ports:
       - "3000:3000"
