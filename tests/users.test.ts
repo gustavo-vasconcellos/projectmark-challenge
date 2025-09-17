@@ -8,6 +8,7 @@ import HttpStatusCodes from "@src/common/constants/HttpStatusCodes";
 
 import Paths from "./common/Paths";
 import { agent } from "./common/setup";
+import { generateAuthToken, getAuthHeaders, createUserTokens } from "./common/auth-helper";
 
 const TEST_USERS = [
   { name: "Sean Maxwell", email: "sean.maxwell@gmail.com", role: UserRole.ADMIN },
@@ -17,15 +18,23 @@ const TEST_USERS = [
 
 describe("UserRouter", () => {
   let dbUsers: UserDocument[] = [];
+  let authToken: string;
+  let tokens: { adminToken: string; editorToken: string; viewerToken: string };
 
   beforeEach(async () => {
     await UserModel.deleteMany({});
     dbUsers = await UserModel.insertMany(TEST_USERS);
+    authToken = generateAuthToken({
+      _id: dbUsers[0]._id!.toString(),
+      email: dbUsers[0].email,
+      role: dbUsers[0].role
+    });
+    tokens = createUserTokens(dbUsers);
   });
 
   describe(`"GET:${Paths.Users.List}"`, () => {
     it("should return a JSON object with all users and status 200", async () => {
-      const res = await agent.get(Paths.Users.List);
+      const res = await agent.get(Paths.Users.List).set(getAuthHeaders(authToken));
 
       expect(res.status).toBe(HttpStatusCodes.OK);
       expect(res.body.users).toHaveLength(3);
@@ -38,10 +47,20 @@ describe("UserRouter", () => {
 
     it("should return empty array when no users exist", async () => {
       await UserModel.deleteMany({});
-      const res = await agent.get(Paths.Users.List);
+      const res = await agent.get(Paths.Users.List).set(getAuthHeaders(authToken));
 
       expect(res.status).toBe(HttpStatusCodes.OK);
       expect(res.body.users).toHaveLength(0);
+    });
+
+    it("should return 401 when no auth token is provided", async () => {
+      const res = await agent.get(Paths.Users.List);
+      expect(res.status).toBe(HttpStatusCodes.UNAUTHORIZED);
+    });
+
+    it("should return 403 when invalid token is provided", async () => {
+      const res = await agent.get(Paths.Users.List).set(getAuthHeaders("invalid-token"));
+      expect(res.status).toBe(HttpStatusCodes.FORBIDDEN);
     });
   });
 
@@ -50,7 +69,7 @@ describe("UserRouter", () => {
       const userId = dbUsers[0]?._id?.toString();
       const res = await agent.get(
         insertUrlParams(Paths.Users.Get, { id: userId }),
-      );
+      ).set(getAuthHeaders(authToken));
 
       expect(res.status).toBe(HttpStatusCodes.OK);
       expect(res.body.user.name).toBe(dbUsers[0].name);
@@ -63,7 +82,7 @@ describe("UserRouter", () => {
       const fakeId = "507f1f77bcf86cd799439011";
       const res = await agent.get(
         insertUrlParams(Paths.Users.Get, { id: fakeId }),
-      );
+      ).set(getAuthHeaders(authToken));
 
       expect(res.status).toBe(HttpStatusCodes.NOT_FOUND);
       expect(res.body.error).toBe(USER_NOT_FOUND_ERR);
@@ -73,9 +92,17 @@ describe("UserRouter", () => {
       const invalidId = "invalid-id";
       const res = await agent.get(
         insertUrlParams(Paths.Users.Get, { id: invalidId }),
-      );
+      ).set(getAuthHeaders(authToken));
 
       expect(res.status).toBe(HttpStatusCodes.INTERNAL_SERVER_ERROR);
+    });
+
+    it("should return 401 when no auth token is provided", async () => {
+      const userId = dbUsers[0]?._id?.toString();
+      const res = await agent.get(
+        insertUrlParams(Paths.Users.Get, { id: userId }),
+      );
+      expect(res.status).toBe(HttpStatusCodes.UNAUTHORIZED);
     });
   });
 
@@ -136,7 +163,7 @@ describe("UserRouter", () => {
       const updateData = { name: "Updated Name", email: "updated@example.com", role: UserRole.EDITOR };
       const res = await agent.put(
         insertUrlParams(Paths.Users.Update, { id: userId }),
-      ).send(updateData);
+      ).set(getAuthHeaders(authToken)).send(updateData);
 
       expect(res.status).toBe(HttpStatusCodes.OK);
       expect(res.body.user.name).toBe(updateData.name);
@@ -149,7 +176,7 @@ describe("UserRouter", () => {
       const updateData = { name: "Partially Updated" };
       const res = await agent.put(
         insertUrlParams(Paths.Users.Update, { id: userId }),
-      ).send(updateData);
+      ).set(getAuthHeaders(authToken)).send(updateData);
 
       expect(res.status).toBe(HttpStatusCodes.OK);
       expect(res.body.user.name).toBe(updateData.name);
@@ -161,7 +188,7 @@ describe("UserRouter", () => {
       const updateData = { name: "Updated Name" };
       const res = await agent.put(
         insertUrlParams(Paths.Users.Update, { id: fakeId }),
-      ).send(updateData);
+      ).set(getAuthHeaders(authToken)).send(updateData);
 
       expect(res.status).toBe(HttpStatusCodes.NOT_FOUND);
       expect(res.body.error).toBe(USER_NOT_FOUND_ERR);
@@ -172,7 +199,7 @@ describe("UserRouter", () => {
       const updateData = { email: "invalid-email-format" };
       const res = await agent.put(
         insertUrlParams(Paths.Users.Update, { id: userId }),
-      ).send(updateData);
+      ).set(getAuthHeaders(authToken)).send(updateData);
 
       expect(res.status).toBe(HttpStatusCodes.BAD_REQUEST);
     });
@@ -182,9 +209,18 @@ describe("UserRouter", () => {
       const updateData = { name: "Updated Name" };
       const res = await agent.put(
         insertUrlParams(Paths.Users.Update, { id: invalidId }),
-      ).send(updateData);
+      ).set(getAuthHeaders(authToken)).send(updateData);
 
       expect(res.status).toBe(HttpStatusCodes.INTERNAL_SERVER_ERROR);
+    });
+
+    it("should return 401 when no auth token is provided", async () => {
+      const userId = dbUsers[0]?._id?.toString();
+      const updateData = { name: "Updated Name" };
+      const res = await agent.put(
+        insertUrlParams(Paths.Users.Update, { id: userId }),
+      ).send(updateData);
+      expect(res.status).toBe(HttpStatusCodes.UNAUTHORIZED);
     });
   });
 
@@ -193,14 +229,14 @@ describe("UserRouter", () => {
       const userId = dbUsers[0]?._id?.toString();
       const res = await agent.delete(
         insertUrlParams(Paths.Users.Delete, { id: userId }),
-      );
+      ).set(getAuthHeaders(authToken));
 
       expect(res.status).toBe(HttpStatusCodes.OK);
       expect(res.body.user._id).toBe(userId);
 
       const checkRes = await agent.get(
         insertUrlParams(Paths.Users.Get, { id: userId }),
-      );
+      ).set(getAuthHeaders(authToken));
       expect(checkRes.status).toBe(HttpStatusCodes.NOT_FOUND);
     });
 
@@ -208,7 +244,7 @@ describe("UserRouter", () => {
       const fakeId = "507f1f77bcf86cd799439011";
       const res = await agent.delete(
         insertUrlParams(Paths.Users.Delete, { id: fakeId }),
-      );
+      ).set(getAuthHeaders(authToken));
 
       expect(res.status).toBe(HttpStatusCodes.NOT_FOUND);
       expect(res.body.error).toBe(USER_NOT_FOUND_ERR);
@@ -218,9 +254,102 @@ describe("UserRouter", () => {
       const invalidId = "invalid-id";
       const res = await agent.delete(
         insertUrlParams(Paths.Users.Delete, { id: invalidId }),
-      );
+      ).set(getAuthHeaders(authToken));
 
       expect(res.status).toBe(HttpStatusCodes.INTERNAL_SERVER_ERROR);
+    });
+
+    it("should return 401 when no auth token is provided", async () => {
+      const userId = dbUsers[0]?._id?.toString();
+      const res = await agent.delete(
+        insertUrlParams(Paths.Users.Delete, { id: userId }),
+      );
+      expect(res.status).toBe(HttpStatusCodes.UNAUTHORIZED);
+    });
+  });
+
+  describe("Role-based Access Control", () => {
+    const userId = () => dbUsers[1]?._id?.toString(); // Use editor user for operations
+
+    describe("Admin Role", () => {
+      it("should allow admin to access all endpoints", async () => {
+        // GET operations
+        const getListRes = await agent.get(Paths.Users.List).set(getAuthHeaders(tokens.adminToken));
+        expect(getListRes.status).toBe(HttpStatusCodes.OK);
+
+        const getUserRes = await agent.get(
+          insertUrlParams(Paths.Users.Get, { id: userId() }),
+        ).set(getAuthHeaders(tokens.adminToken));
+        expect(getUserRes.status).toBe(HttpStatusCodes.OK);
+
+        // PUT operations
+        const updateRes = await agent.put(
+          insertUrlParams(Paths.Users.Update, { id: userId() }),
+        ).set(getAuthHeaders(tokens.adminToken)).send({ name: "Updated by Admin" });
+        expect(updateRes.status).toBe(HttpStatusCodes.OK);
+
+        // DELETE operations
+        const deleteRes = await agent.delete(
+          insertUrlParams(Paths.Users.Delete, { id: userId() }),
+        ).set(getAuthHeaders(tokens.adminToken));
+        expect(deleteRes.status).toBe(HttpStatusCodes.OK);
+      });
+    });
+
+    describe("Editor Role", () => {
+      it("should allow editor to access GET and PUT endpoints", async () => {
+        // GET operations should work
+        const getListRes = await agent.get(Paths.Users.List).set(getAuthHeaders(tokens.editorToken));
+        expect(getListRes.status).toBe(HttpStatusCodes.OK);
+
+        const getUserRes = await agent.get(
+          insertUrlParams(Paths.Users.Get, { id: userId() }),
+        ).set(getAuthHeaders(tokens.editorToken));
+        expect(getUserRes.status).toBe(HttpStatusCodes.OK);
+
+        // PUT operations should work
+        const updateRes = await agent.put(
+          insertUrlParams(Paths.Users.Update, { id: userId() }),
+        ).set(getAuthHeaders(tokens.editorToken)).send({ name: "Updated by Editor" });
+        expect(updateRes.status).toBe(HttpStatusCodes.OK);
+      });
+
+      it("should deny editor access to DELETE endpoints", async () => {
+        const deleteRes = await agent.delete(
+          insertUrlParams(Paths.Users.Delete, { id: userId() }),
+        ).set(getAuthHeaders(tokens.editorToken));
+        expect(deleteRes.status).toBe(HttpStatusCodes.FORBIDDEN);
+        expect(deleteRes.body.error).toContain("Editor role cannot perform DELETE operations");
+      });
+    });
+
+    describe("Viewer Role", () => {
+      it("should allow viewer to access only GET endpoints", async () => {
+        // GET operations should work
+        const getListRes = await agent.get(Paths.Users.List).set(getAuthHeaders(tokens.viewerToken));
+        expect(getListRes.status).toBe(HttpStatusCodes.OK);
+
+        const getUserRes = await agent.get(
+          insertUrlParams(Paths.Users.Get, { id: userId() }),
+        ).set(getAuthHeaders(tokens.viewerToken));
+        expect(getUserRes.status).toBe(HttpStatusCodes.OK);
+      });
+
+      it("should deny viewer access to PUT endpoints", async () => {
+        const updateRes = await agent.put(
+          insertUrlParams(Paths.Users.Update, { id: userId() }),
+        ).set(getAuthHeaders(tokens.viewerToken)).send({ name: "Updated by Viewer" });
+        expect(updateRes.status).toBe(HttpStatusCodes.FORBIDDEN);
+        expect(updateRes.body.error).toContain("Viewer role cannot perform PUT operations");
+      });
+
+      it("should deny viewer access to DELETE endpoints", async () => {
+        const deleteRes = await agent.delete(
+          insertUrlParams(Paths.Users.Delete, { id: userId() }),
+        ).set(getAuthHeaders(tokens.viewerToken));
+        expect(deleteRes.status).toBe(HttpStatusCodes.FORBIDDEN);
+        expect(deleteRes.body.error).toContain("Viewer role cannot perform DELETE operations");
+      });
     });
   });
 });
