@@ -28,14 +28,21 @@ services:
     ports:
       - "3000:3000"
     volumes:
-      - .:/app
-      - /app/node_modules
+      - ./src:/app/src:cached
+      - ./tests:/app/tests:cached
+      - ./package.json:/app/package.json:cached
+      - ./package-lock.json:/app/package-lock.json:cached
+      - ./tsconfig.json:/app/tsconfig.json:cached
+      - ./config.ts:/app/config.ts:cached
+      - node_modules:/app/node_modules
+    user: "1001:1001"
     command: npm run dev:hot
     networks:
       - projectmark-challenge-network
 
 volumes:
   mongodb_data:
+  node_modules:
 
 networks:
   projectmark-challenge-network:

@@ -5,7 +5,7 @@ const config = defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    setupFiles: ['config.ts', './tests/support/setup.ts'],
+    setupFiles: ['config.ts', './tests/common/setup.ts'],
     isolate: true,
   },
   resolve: {

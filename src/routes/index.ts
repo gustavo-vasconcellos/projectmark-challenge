@@ -10,14 +10,10 @@ import UserRoutes from './UserRoutes';
 
 const apiRouter = Router();
 
-
-// ** Add UserRouter ** //
-
-// Init router
 const userRouter = Router();
 
-// Get all users
-userRouter.get(Paths.Users.Get, UserRoutes.getAll);
+userRouter.get(Paths.Users.List, UserRoutes.getAll);
+userRouter.get(Paths.Users.Get, UserRoutes.getOne);
 userRouter.post(Paths.Users.Add, UserRoutes.add);
 userRouter.put(Paths.Users.Update, UserRoutes.update);
 userRouter.delete(Paths.Users.Delete, UserRoutes.delete);

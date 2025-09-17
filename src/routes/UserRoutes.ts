@@ -1,72 +1,57 @@
-import { isNumber } from 'jet-validators';
-import { transform } from 'jet-validators/utils';
+import { Request, Response } from "express";
+import { isString } from "jet-validators";
 
-import HttpStatusCodes from '@src/common/constants/HttpStatusCodes';
-import UserService from '@src/services/UserService';
-import User from '@src/models/User';
+import HttpStatusCodes from "@src/common/constants/HttpStatusCodes";
+import UserService from "@src/services/UserService";
 
-import { IReq, IRes } from './common/types';
-import { parseReq } from './common/util';
-
-
-/******************************************************************************
-                                Constants
-******************************************************************************/
+import { parseReq } from "./util";
 
 const Validators = {
-  add: parseReq({ user: User.test }),
-  update: parseReq({ user: User.test }),
-  delete: parseReq({ id: transform(Number, isNumber) }),
+  add: parseReq({
+    name: isString,
+    email: isString,
+  }),
+  update: parseReq({
+    name: isString,
+    email: isString,
+  }),
+  delete: parseReq({ id: isString }),
 } as const;
 
-
-/******************************************************************************
-                                Functions
-******************************************************************************/
-
-/**
- * Get all users.
- */
-async function getAll(_: IReq, res: IRes) {
+async function getAll(_: Request, res: Response) {
   const users = await UserService.getAll();
   res.status(HttpStatusCodes.OK).json({ users });
 }
 
-/**
- * Add one user.
- */
-async function add(req: IReq, res: IRes) {
-  const { user } = Validators.add(req.body);
-  await UserService.addOne(user);
-  res.status(HttpStatusCodes.CREATED).end();
+async function getOne(req: Request, res: Response) {
+  const { id } = req.params;
+  const user = await UserService.getOne(id);
+  res.status(HttpStatusCodes.OK).json({ user });
 }
 
-/**
- * Update one user.
- */
-async function update(req: IReq, res: IRes) {
-  const { user } = Validators.update(req.body);
-  await UserService.updateOne(user);
-  res.status(HttpStatusCodes.OK).end();
+async function add(req: Request, res: Response) {
+  const userData = Validators.add(req.body);
+  const user = await UserService.addOne(userData);
+  res.status(HttpStatusCodes.CREATED).json({ user });
 }
 
-/**
- * Delete one user.
- */
-async function delete_(req: IReq, res: IRes) {
+async function update(req: Request, res: Response) {
+  const { id } = req.params;
+  const userData = Validators.update(req.body);
+  const user = await UserService.updateOne(id, userData);
+  res.status(HttpStatusCodes.OK).json({ user });
+}
+
+async function remove(req: Request, res: Response) {
   const { id } = Validators.delete(req.params);
-  await UserService.delete(id);
-  res.status(HttpStatusCodes.OK).end();
+  const user = await UserService.delete(id);
+  res.status(HttpStatusCodes.OK).json({ user });
 }
-
-
-/******************************************************************************
-                                Export default
-******************************************************************************/
 
 export default {
   getAll,
+  getOne,
   add,
   update,
-  delete: delete_,
+  delete: remove,
 } as const;
