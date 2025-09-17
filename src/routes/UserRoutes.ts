@@ -1,19 +1,30 @@
 import { Request, Response } from "express";
-import { isString } from "jet-validators";
+import { isOptionalString, isString } from "jet-validators";
 
 import HttpStatusCodes from "@src/common/constants/HttpStatusCodes";
+import { UserRole } from "@src/models/User";
 import UserService from "@src/services/UserService";
 
 import { parseReq } from "./util";
+
+const isValidRole = (role: unknown): role is UserRole => {
+  return isString(role) && Object.values(UserRole).includes(role as UserRole);
+};
+
+const isOptionalRole = (role: unknown): role is UserRole | undefined => {
+  return role === undefined || isValidRole(role);
+};
 
 const Validators = {
   add: parseReq({
     name: isString,
     email: isString,
+    role: isValidRole,
   }),
   update: parseReq({
-    name: isString,
-    email: isString,
+    name: isOptionalString,
+    email: isOptionalString,
+    role: isOptionalRole,
   }),
   delete: parseReq({ id: isString }),
 } as const;

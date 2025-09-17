@@ -1,146 +1,226 @@
-import insertUrlParams from 'inserturlparams';
-import { customDeepCompare } from 'jet-validators/utils';
+import insertUrlParams from "inserturlparams";
+import { beforeEach, describe, expect, it } from "vitest";
 
-import UserRepo from '@src/repos/UserRepo';
-import User, { IUser } from '@src/models/User';
-import { USER_NOT_FOUND_ERR } from '@src/services/UserService';
+import { UserDocument, UserModel, UserRole } from "@src/models/User";
+import { USER_NOT_FOUND_ERR } from "@src/services/UserService";
 
-import HttpStatusCodes from '@src/common/constants/HttpStatusCodes';
-import { ValidationError } from '@src/common/util/route-errors';
+import HttpStatusCodes from "@src/common/constants/HttpStatusCodes";
 
-import Paths from './common/Paths';
-import { parseValidationErr, TRes } from './common/util';
-import { agent } from './support/setup';
+import Paths from "./common/Paths";
+import { agent } from "./common/setup";
 
-
-/******************************************************************************
-                               Constants
-******************************************************************************/
-
-// Dummy users for GET req
-const DB_USERS = [
-  User.new({ name: 'Sean Maxwell', email: 'sean.maxwell@gmail.com' }),
-  User.new({ name: 'John Smith', email: 'john.smith@gmail.com' }),
-  User.new({ name: 'Gordan Freeman', email: 'gordan.freeman@gmail.com' }),
+const TEST_USERS = [
+  { name: "Sean Maxwell", email: "sean.maxwell@gmail.com", role: UserRole.ADMIN },
+  { name: "John Smith", email: "john.smith@gmail.com", role: UserRole.EDITOR },
+  { name: "Gordan Freeman", email: "gordan.freeman@gmail.com", role: UserRole.VIEWER },
 ] as const;
 
-// Don't compare "id" and "created" cause those are set dynamically by the 
-// database
-const compareUserArrays = customDeepCompare({
-  onlyCompareProps: ['name', 'email'],
-});
+describe("UserRouter", () => {
+  let dbUsers: UserDocument[] = [];
 
-
-/******************************************************************************
-                                 Tests
-  IMPORTANT: Following TypeScript best practices, we test all scenarios that 
-  can be triggered by a user under normal circumstances. Not all theoretically
-  scenarios (i.e. a failed database connection). 
-******************************************************************************/
-
-describe('UserRouter', () => {
-
-  let dbUsers: IUser[] = [];
-
-  // Run before all tests
   beforeEach(async () => {
-    await UserRepo.deleteAllUsers();
-    dbUsers = await UserRepo.insertMult(DB_USERS);
+    await UserModel.deleteMany({});
+    dbUsers = await UserModel.insertMany(TEST_USERS);
   });
 
-  // Get all users
+  describe(`"GET:${Paths.Users.List}"`, () => {
+    it("should return a JSON object with all users and status 200", async () => {
+      const res = await agent.get(Paths.Users.List);
+
+      expect(res.status).toBe(HttpStatusCodes.OK);
+      expect(res.body.users).toHaveLength(3);
+      expect(res.body.users[0]).toHaveProperty("name");
+      expect(res.body.users[0]).toHaveProperty("email");
+      expect(res.body.users[0]).toHaveProperty("role");
+      expect(res.body.users[0]).toHaveProperty("createdAt");
+      expect(res.body.users[0]).toHaveProperty("_id");
+    });
+
+    it("should return empty array when no users exist", async () => {
+      await UserModel.deleteMany({});
+      const res = await agent.get(Paths.Users.List);
+
+      expect(res.status).toBe(HttpStatusCodes.OK);
+      expect(res.body.users).toHaveLength(0);
+    });
+  });
+
   describe(`"GET:${Paths.Users.Get}"`, () => {
+    it("should return a user by ID with status 200", async () => {
+      const userId = dbUsers[0]?._id?.toString();
+      const res = await agent.get(
+        insertUrlParams(Paths.Users.Get, { id: userId }),
+      );
 
-    // Success
-    it('should return a JSON object with all the users and a status code ' + 
-    `of "${HttpStatusCodes.OK}" if the request was successful.`, async () => {
-      const res: TRes<{ users: IUser[]}> = await agent.get(Paths.Users.Get);
       expect(res.status).toBe(HttpStatusCodes.OK);
-      expect(compareUserArrays(res.body.users, DB_USERS)).toBeTruthy();
+      expect(res.body.user.name).toBe(dbUsers[0].name);
+      expect(res.body.user.email).toBe(dbUsers[0].email);
+      expect(res.body.user.role).toBe(dbUsers[0].role);
+      expect(res.body.user).toHaveProperty("createdAt");
+    });
+
+    it("should return 404 when user does not exist", async () => {
+      const fakeId = "507f1f77bcf86cd799439011";
+      const res = await agent.get(
+        insertUrlParams(Paths.Users.Get, { id: fakeId }),
+      );
+
+      expect(res.status).toBe(HttpStatusCodes.NOT_FOUND);
+      expect(res.body.error).toBe(USER_NOT_FOUND_ERR);
+    });
+
+    it("should return 500 when ID format is invalid", async () => {
+      const invalidId = "invalid-id";
+      const res = await agent.get(
+        insertUrlParams(Paths.Users.Get, { id: invalidId }),
+      );
+
+      expect(res.status).toBe(HttpStatusCodes.INTERNAL_SERVER_ERROR);
     });
   });
 
-  // Test add user
   describe(`"POST:${Paths.Users.Add}"`, () => {
+    it("should create a new user and return 201", async () => {
+      const newUser = { name: "Jane Doe", email: "jane.doe@example.com", role: UserRole.EDITOR };
+      const res = await agent.post(Paths.Users.Add).send(newUser);
 
-    // Test add user success
-    it(`should return a status code of "${HttpStatusCodes.CREATED}" if the ` + 
-    'request was successful.', async () => {
-      const user = User.new({ name: 'a', email: 'a@a.com' }),
-        res = await agent.post(Paths.Users.Add).send({ user });
       expect(res.status).toBe(HttpStatusCodes.CREATED);
+      expect(res.body.user.name).toBe(newUser.name);
+      expect(res.body.user.email).toBe(newUser.email);
+      expect(res.body.user.role).toBe(newUser.role);
+      expect(res.body.user).toHaveProperty("createdAt");
+      expect(res.body.user).toHaveProperty("_id");
     });
 
-    // Missing param
-    it('should return a JSON object with an error message of and a status ' + 
-      `code of "${HttpStatusCodes.BAD_REQUEST}" if the user param was ` + 
-      'missing.', async () => {
-      const res: TRes = await agent.post(Paths.Users.Add).send({ user: null });
+    it("should return 400 when name is missing", async () => {
+      const invalidUser = { email: "test@example.com", role: UserRole.VIEWER };
+      const res = await agent.post(Paths.Users.Add).send(invalidUser);
+
       expect(res.status).toBe(HttpStatusCodes.BAD_REQUEST);
-      const errorObj = parseValidationErr(res.body.error);
-      expect(errorObj.message).toBe(ValidationError.MESSAGE);
-      expect(errorObj.errors[0].prop).toBe('user');
+    });
+
+    it("should return 400 when email is missing", async () => {
+      const invalidUser = { name: "Test User", role: UserRole.VIEWER };
+      const res = await agent.post(Paths.Users.Add).send(invalidUser);
+
+      expect(res.status).toBe(HttpStatusCodes.BAD_REQUEST);
+    });
+
+    it("should return 400 when email format is invalid", async () => {
+      const invalidUser = { name: "Test User", email: "invalid-email", role: UserRole.VIEWER };
+      const res = await agent.post(Paths.Users.Add).send(invalidUser);
+
+      console.log(res)
+
+      expect(res.status).toBe(HttpStatusCodes.BAD_REQUEST);
+    });
+
+    it("should return 400 when email already exists", async () => {
+      const duplicateUser = { name: "Another User", email: dbUsers[0].email, role: UserRole.VIEWER };
+      const res = await agent.post(Paths.Users.Add).send(duplicateUser);
+
+      expect(res.status).toBe(HttpStatusCodes.BAD_REQUEST);
+    });
+
+    it("should return 400 when invalid role is provided", async () => {
+      const invalidUser = { name: "Test User", email: "test@example.com", role: "InvalidRole" };
+      const res = await agent.post(Paths.Users.Add).send(invalidUser);
+
+      expect(res.status).toBe(HttpStatusCodes.BAD_REQUEST);
     });
   });
 
-  // Update users
   describe(`"PUT:${Paths.Users.Update}"`, () => {
+    it("should update a user and return 200", async () => {
+      const userId = dbUsers[0]?._id?.toString();
+      const updateData = { name: "Updated Name", email: "updated@example.com", role: UserRole.EDITOR };
+      const res = await agent.put(
+        insertUrlParams(Paths.Users.Update, { id: userId }),
+      ).send(updateData);
 
-    // Success
-    it(`should return a status code of "${HttpStatusCodes.OK}" if the ` + 
-    'request was successful.', async () => {
-      const user = DB_USERS[0];
-      user.name = 'Bill';
-      const res = await agent.put(Paths.Users.Update).send({ user });
       expect(res.status).toBe(HttpStatusCodes.OK);
+      expect(res.body.user.name).toBe(updateData.name);
+      expect(res.body.user.email).toBe(updateData.email);
+      expect(res.body.user.role).toBe(updateData.role);
     });
 
-    // Id is the wrong data type
-    it('should return a JSON object with an error message and a status code ' +
-    `of "${HttpStatusCodes.BAD_REQUEST}" if the user param was missing`, 
-    async () => {
-      const user = User.new();
-      user.id = ('5' as unknown as number);
-      const res: TRes = await agent.put(Paths.Users.Update).send({ user });
-      expect(res.status).toBe(HttpStatusCodes.BAD_REQUEST);
-      const errorObj = parseValidationErr(res.body.error);
-      expect(errorObj.message).toBe(ValidationError.MESSAGE);
-      expect(errorObj.errors[0].prop).toBe('user');
-      expect(errorObj.errors[0].children?.[0].prop).toBe('id');
+    it("should partially update a user when only name is provided", async () => {
+      const userId = dbUsers[0]?._id?.toString();
+      const updateData = { name: "Partially Updated" };
+      const res = await agent.put(
+        insertUrlParams(Paths.Users.Update, { id: userId }),
+      ).send(updateData);
+
+      expect(res.status).toBe(HttpStatusCodes.OK);
+      expect(res.body.user.name).toBe(updateData.name);
+      expect(res.body.user.email).toBe(dbUsers[0].email);
     });
 
-    // User not found
-    it('should return a JSON object with the error message of ' + 
-    `"${USER_NOT_FOUND_ERR}" and a status code of ` + 
-    `"${HttpStatusCodes.NOT_FOUND}" if the id was not found.`, async () => {
-      const user = User.new({ id: 4, name: 'a', email: 'a@a.com' }),
-        res: TRes = await agent.put(Paths.Users.Update).send({ user });
+    it("should return 404 when updating non-existent user", async () => {
+      const fakeId = "507f1f77bcf86cd799439011";
+      const updateData = { name: "Updated Name" };
+      const res = await agent.put(
+        insertUrlParams(Paths.Users.Update, { id: fakeId }),
+      ).send(updateData);
+
       expect(res.status).toBe(HttpStatusCodes.NOT_FOUND);
       expect(res.body.error).toBe(USER_NOT_FOUND_ERR);
+    });
+
+    it("should return 400 when email format is invalid", async () => {
+      const userId = dbUsers[0]?._id?.toString();
+      const updateData = { email: "invalid-email-format" };
+      const res = await agent.put(
+        insertUrlParams(Paths.Users.Update, { id: userId }),
+      ).send(updateData);
+
+      expect(res.status).toBe(HttpStatusCodes.BAD_REQUEST);
+    });
+
+    it("should return 500 when ID format is invalid", async () => {
+      const invalidId = "invalid-id";
+      const updateData = { name: "Updated Name" };
+      const res = await agent.put(
+        insertUrlParams(Paths.Users.Update, { id: invalidId }),
+      ).send(updateData);
+
+      expect(res.status).toBe(HttpStatusCodes.INTERNAL_SERVER_ERROR);
     });
   });
 
-  // Delete User
   describe(`"DELETE:${Paths.Users.Delete}"`, () => {
+    it("should delete a user and return 200", async () => {
+      const userId = dbUsers[0]?._id?.toString();
+      const res = await agent.delete(
+        insertUrlParams(Paths.Users.Delete, { id: userId }),
+      );
 
-    const getPath = (id: number) => insertUrlParams(Paths.Users.Delete, 
-      { id });
-
-    // Success
-    it(`should return a status code of "${HttpStatusCodes.OK}" if the ` + 
-    'request was successful.', async () => {
-      const id = dbUsers[0].id,
-        res = await agent.delete(getPath(id));
       expect(res.status).toBe(HttpStatusCodes.OK);
+      expect(res.body.user._id).toBe(userId);
+
+      const checkRes = await agent.get(
+        insertUrlParams(Paths.Users.Get, { id: userId }),
+      );
+      expect(checkRes.status).toBe(HttpStatusCodes.NOT_FOUND);
     });
 
-    // User not found
-    it('should return a JSON object with the error message of ' + 
-    `"${USER_NOT_FOUND_ERR}" and a status code of ` + 
-    `"${HttpStatusCodes.NOT_FOUND}" if the id was not found.`, async () => {
-      const res: TRes = await agent.delete(getPath(-1));
+    it("should return 404 when deleting non-existent user", async () => {
+      const fakeId = "507f1f77bcf86cd799439011";
+      const res = await agent.delete(
+        insertUrlParams(Paths.Users.Delete, { id: fakeId }),
+      );
+
       expect(res.status).toBe(HttpStatusCodes.NOT_FOUND);
       expect(res.body.error).toBe(USER_NOT_FOUND_ERR);
+    });
+
+    it("should return 500 when ID format is invalid", async () => {
+      const invalidId = "invalid-id";
+      const res = await agent.delete(
+        insertUrlParams(Paths.Users.Delete, { id: invalidId }),
+      );
+
+      expect(res.status).toBe(HttpStatusCodes.INTERNAL_SERVER_ERROR);
     });
   });
 });

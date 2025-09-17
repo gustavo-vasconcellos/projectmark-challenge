@@ -34,12 +34,25 @@ app.use((err: Error, _: Request, res: Response, next: NextFunction) => {
   if (ENV.NodeEnv !== NodeEnvs.Test.valueOf()) {
     logger.err(err, true);
   }
-  let status = HttpStatusCodes.BAD_REQUEST;
+
+  let status = HttpStatusCodes.INTERNAL_SERVER_ERROR;
+  let message = err.message;
+
   if (err instanceof RouteError) {
     status = err.status;
-    res.status(status).json({ error: err.message });
+    message = err.message;
+  } else if (err.name === 'ValidationError') {
+    status = HttpStatusCodes.BAD_REQUEST;
+    message = err.message;
+  } else if (err.name === 'CastError') {
+    status = HttpStatusCodes.INTERNAL_SERVER_ERROR;
+    message = 'Invalid ID format';
+  } else if ((err as any).code === 11000) {
+    status = HttpStatusCodes.BAD_REQUEST;
+    message = 'Email already exists';
   }
-  return next(err);
+
+  res.status(status).json({ error: message });
 });
 
 export default app;

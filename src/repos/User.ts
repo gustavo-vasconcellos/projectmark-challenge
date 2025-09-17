@@ -9,7 +9,7 @@ async function getAll(): Promise<UserDocument[]> {
 }
 
 async function add(
-  userData: { name: string; email: string },
+  userData: Partial<UserDocument>,
 ): Promise<UserDocument> {
   const user = new UserModel(userData);
   return await user.save();
@@ -17,7 +17,7 @@ async function add(
 
 async function update(
   id: string,
-  userData: { name?: string; email?: string },
+  userData: Partial<UserDocument>,
 ): Promise<UserDocument | null> {
   return await UserModel.findByIdAndUpdate(id, userData, {
     new: true,

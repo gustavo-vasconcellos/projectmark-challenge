@@ -2,7 +2,7 @@ import { RouteError } from '@src/common/util/route-errors';
 import HttpStatusCodes from '@src/common/constants/HttpStatusCodes';
 
 import UserRepo from '@src/repos/User';
-import { UserDocument } from '@src/models/User';
+import { UserDocument, UserRole } from '@src/models/User';
 
 export const USER_NOT_FOUND_ERR = 'User not found';
 
@@ -22,11 +22,11 @@ async function getOne(id: string): Promise<UserDocument> {
   return user;
 }
 
-function addOne(userData: { name: string; email: string }): Promise<UserDocument> {
+function addOne(userData: { name: string; email: string; role?: UserRole }): Promise<UserDocument> {
   return UserRepo.add(userData);
 }
 
-async function updateOne(id: string, userData: { name?: string; email?: string }): Promise<UserDocument> {
+async function updateOne(id: string, userData: { name?: string; email?: string; role?: UserRole }): Promise<UserDocument> {
   const user = await UserRepo.update(id, userData);
   if (!user) {
     throw new RouteError(
