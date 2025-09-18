@@ -2,6 +2,7 @@ import insertUrlParams from "inserturlparams";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { UserDocument, UserModel, UserRole } from "@src/models/User";
+import { TopicModel } from "@src/models/Topic";
 import { USER_NOT_FOUND_ERR } from "@src/services/UserService";
 
 import HttpStatusCodes from "@src/common/constants/HttpStatusCodes";
@@ -23,6 +24,7 @@ describe("UserRouter", () => {
 
   beforeEach(async () => {
     await UserModel.deleteMany({});
+    await TopicModel.deleteMany({});
     dbUsers = await UserModel.insertMany(TEST_USERS);
     authToken = generateAuthToken({
       _id: dbUsers[0]._id!.toString(),
@@ -136,8 +138,6 @@ describe("UserRouter", () => {
     it("should return 400 when email format is invalid", async () => {
       const invalidUser = { name: "Test User", email: "invalid-email", role: UserRole.VIEWER };
       const res = await agent.post(Paths.Users.Add).send(invalidUser);
-
-      console.log(res)
 
       expect(res.status).toBe(HttpStatusCodes.BAD_REQUEST);
     });

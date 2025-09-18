@@ -7,6 +7,11 @@ const config = defineConfig({
     environment: 'node',
     setupFiles: ['config.ts', './tests/common/setup.ts'],
     isolate: true,
+    sequence: {
+      concurrent: false,
+    },
+    maxConcurrency: 1,
+    fileParallelism: false,
   },
   resolve: {
     alias: {
